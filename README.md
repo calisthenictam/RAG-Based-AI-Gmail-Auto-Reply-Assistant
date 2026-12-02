@@ -1,4 +1,4 @@
-# RAG AI Gmail Assistant
+# RAG-Based AI Gmail Auto-Reply Assistant
 
 **A RAG-based AI email assistant that auto-replies from Gmail with grounded, cited answers.**
 
