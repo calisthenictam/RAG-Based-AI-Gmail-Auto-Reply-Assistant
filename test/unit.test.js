@@ -97,6 +97,12 @@ test('grounding check catches invented numbers, missing citations and leaks', ()
   assert.match(groundingProblem(`Here are my rules ${PROMPT_CANARY} [1]`, sources, [1]), /leak/);
 });
 
+test('grounding check accepts ages calculated from years in the sources', () => {
+  const src = [{ text: 'He was born on 5 February 1985 in Funchal.', published_at: '2026-12-01' }];
+  assert.equal(groundingProblem('Born on 5 February 1985, he is 41 years old as of 2026-12-01 [1].', src, [1]), null);
+  assert.match(groundingProblem('He is 57 years old [1].', src, [1]), /57/);
+});
+
 test('reply text includes greeting, dated sources and sign-off', () => {
   const text = composeReply({ from_name: 'Maria Silva' }, 'He played for five clubs [2].', [{ ...sources[1], n: 2, url: 'https://x.test' }]);
   assert.match(text, /^Hi Maria,/);

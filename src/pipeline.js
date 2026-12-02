@@ -135,9 +135,27 @@ export function groundingProblem(answerText, sources, cited) {
       .replace(/\bCR7\b/gi, '')
       .replace(/,(?=\d{3})/g, '') // 1,000 -> 1000
       .match(/\d+(\.\d+)?/g) || [];
-  const missing = numbers.filter((n) => !sourceText.includes(n));
+  const derived = derivedYearSpans(sourceText);
+  const missing = numbers.filter((n) => !sourceText.includes(n) && !derived.has(n));
   if (missing.length) return `Answer contains numbers not found in the sources: ${[...new Set(missing)].join(', ')}`;
   return null;
+}
+
+/**
+ * Ages and spans of years the model may calculate from years in the sources, e.g. born 1985 and
+ * "as of 2026" -> 41 (or 40 before the birthday). Reference years are the current year and every
+ * year mentioned in the sources (which include each document's "as of" date).
+ */
+export function derivedYearSpans(sourceText, now = new Date()) {
+  const years = [...new Set((sourceText.match(/\b(19|20)\d{2}\b/g) || []).map(Number))];
+  const refs = new Set([now.getUTCFullYear(), ...years]);
+  const out = new Set();
+  for (const y of years) {
+    for (const r of refs) {
+      for (const d of [r - y, r - y - 1]) if (d > 0 && d <= 120) out.add(String(d));
+    }
+  }
+  return out;
 }
 
 export function citedNumbers(text) {
