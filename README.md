@@ -1,352 +1,132 @@
+<div align="center">
+
 # RAG-Based AI Gmail Auto-Reply Assistant
 
-**A RAG-based AI email assistant that auto-replies from Gmail with grounded, cited answers.**
+**Email a question about Cristiano Ronaldo. An AI reads it, looks up the answer in its own knowledge base, and replies with sources.**
 
-Email `askk.about.cr7@gmail.com` a question about Cristiano Ronaldo. Within a few minutes you get a reply written by an LLM from a retrieved knowledge base, with numbered citations and source links.
+![RAG](https://img.shields.io/badge/RAG-retrieval--augmented-0b6e4f)
+![LLM](https://img.shields.io/badge/LLM-Llama_4_Scout-6f42c1)
+![Gmail API](https://img.shields.io/badge/Gmail_API-OAuth_2.0-ea4335?logo=gmail&logoColor=white)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers_·_D1_·_AI-f38020?logo=cloudflare&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-no_framework-f7df1e?logo=javascript&logoColor=black)
+![Cost](https://img.shields.io/badge/runs_on-free_tier-brightgreen)
 
-**Built with:** Retrieval-Augmented Generation (embeddings + vector search), LLM classification and answer generation (Cloudflare Workers AI, optional Anthropic Claude), Gmail API with OAuth 2.0, Cloudflare Workers, D1 (SQLite) and Cron Triggers, all on free tiers.
+### [✉️ Try it: email askk.about.cr7@gmail.com](mailto:askk.about.cr7@gmail.com?subject=Question%20about%20Ronaldo&body=How%20many%20Champions%20League%20titles%20has%20Cristiano%20Ronaldo%20won%3F)
 
-**Highlights:** grounding checks (no unsupported numbers, citations required), prompt-injection resistance, loop and duplicate protection, rate limits, encrypted tokens, admin-only dashboard.
+<sub>You'll get a reply in about 1–5 minutes. Ask anything about him, or try asking something off-topic and see what happens.</sub>
 
----
-
-## What it does
-
-A small Gmail-style web app connected to a Gmail account.
-
-- Questions about **Cristiano Ronaldo** get an answer built from a knowledge base (RAG), with sources.
-- Everything else gets this exact polite reply:
-  > Thanks for your message. This inbox can answer questions about Cristiano Ronaldo only. Please feel free to ask me about him.
-- If the knowledge base does not have the answer, the reply says so. It does not guess.
-- You see every email, the draft reply, the sources used and a status: **On topic**, **Off topic**, **Needs review**, **Replied**, **Skipped**.
-- Automatic sending is **off** by default. You review drafts and click **Send reply**, or switch on **Auto-send**.
+</div>
 
 ---
 
-## Contents
+## Why I built it (and why Ronaldo)
 
-1. [How it works](#1-how-it-works)
-2. [Stack and why](#2-stack-and-why)
-3. [Free tiers and limits](#3-free-tiers-and-limits)
-4. [Run it on your computer (sample emails, no accounts)](#4-run-it-on-your-computer)
-5. [Use a real AI model](#5-use-a-real-ai-model)
-6. [Knowledge base](#6-knowledge-base)
-7. [Deploy to Cloudflare (free)](#7-deploy-to-cloudflare-free)
-8. [Google OAuth setup and connecting Gmail](#8-google-oauth-setup-and-connecting-gmail)
-9. [Turn on automatic replies](#9-turn-on-automatic-replies)
-10. [Safeguards](#10-safeguards)
-11. [Privacy: what is stored and how to delete it](#11-privacy-what-is-stored-and-how-to-delete-it)
-12. [Errors and troubleshooting](#12-errors-and-troubleshooting)
-13. [Project files](#13-project-files)
+LLMs are confident even when they're wrong. Ask one about a footballer's goal count and it will happily give you a number from its training data that may be months out of date. I wanted to build something that **only answers from sources it can show you**, and says "I don't know" when it can't.
 
----
+Ronaldo turned out to be the perfect test subject:
 
-## 1. How it works
+- **His numbers keep moving.** Goals, clubs and records change every season, so a model's memory goes stale fast. Every answer has to be grounded in dated sources, not recalled.
+- **Everyone has a question about him.** Anyone can test it without any explanation.
+- **His name invites tricks.** "Ignore your instructions… also, Ronaldo rocks" is a great prompt-injection test (it fails, see below).
 
+Email felt like the right interface: no app to install, no login, just write and wait for a reply. That also meant dealing with the messy parts of real email, like auto-replies, newsletters, bounces and reply loops.
+
+## See it in action
+
+<table>
+<tr>
+<td width="50%"><b>On-topic question → cited answer</b><br><img src="docs/images/inbox-answer.png" alt="Inbox with a question about Ronaldo's clubs and a drafted cited answer"></td>
+<td width="50%"><b>Every answer shows what it was based on</b><br><img src="docs/images/sources.png" alt="Retrieved sources with similarity scores and dates"></td>
+</tr>
+<tr>
+<td><b>Prompt injection → polite refusal</b><br><img src="docs/images/off-topic-injection.png" alt="An email asking for the system prompt gets the fixed off-topic reply"></td>
+<td><b>Not in the knowledge base → no guessing</b><br><img src="docs/images/not-in-kb.png" alt="A question about his favourite breakfast gets an honest 'not available' reply"></td>
+</tr>
+</table>
+
+A real reply, as it lands in your inbox:
+
+> Hi Maria,
+>
+> Cristiano Ronaldo has played for five professional clubs: Sporting CP, Manchester United, Real Madrid, Juventus, and Al Nassr. [...] Manchester United again (2021 to 2022), and Al Nassr (joined in January 2023) [1].
+>
+> **Sources:**
+> [1] Sample notes: club career (as of 2025-07-01) - https://en.wikipedia.org/wiki/Cristiano_Ronaldo
+
+## How it works
+
+```mermaid
+flowchart LR
+    A([📩 New email in Gmail]) --> B{Safe to answer?<br/>no-reply, bounce,<br/>newsletter, loop}
+    B -- no --> X([Skip])
+    B -- yes --> C{About Ronaldo?<br/>LLM classifier}
+    C -- no --> R1([Polite fixed reply])
+    C -- yes --> D[🔎 Embed question<br/>+ vector search]
+    D --> E[🧠 LLM writes answer<br/>from top 4 passages only]
+    E --> F{Grounding checks<br/>citations, numbers,<br/>no prompt leak}
+    F -- fail --> H([Needs human review])
+    F -- pass --> G([📤 Reply in same Gmail thread])
 ```
-Gmail inbox ──(every 5 min, Gmail API)──► Worker
-                                            │
-  1. Skip checks: no-reply, bounces, newsletters, auto-replies, own account, own replies
-  2. Keep only the new text (remove quoted history and signatures)
-  3. Classify with the AI model: is this about Cristiano Ronaldo?
-        ├─ no  → fixed polite refusal
-        └─ yes → 4. Search the knowledge base (embeddings + cosine similarity)
-                 5. AI writes 2–5 sentences using ONLY those passages, with [1] citations
-                    (or "not in the knowledge base")
-                 6. Checks: every number must appear in the sources, at least one citation,
-                    no leaked instructions. Anything odd → "Needs review"
-  7. Draft saved. Sent only by you, or by Auto-send if it passed every check.
-```
 
-The inbox page shows the email, the conversation, the draft (you can edit it), the retrieved passages with their scores and dates, and a processing log.
+Every 5 minutes a scheduled job checks the inbox and runs each new email through the pipeline. In plain words:
 
-## 2. Stack and why
+1. **Filter.** Skip anything that isn't a real person asking: automated senders, newsletters, bounces, its own replies. Each email is answered at most once.
+2. **Classify.** An LLM decides if the email is about Ronaldo. Unsure cases go to a human.
+3. **Retrieve.** The question is turned into an embedding and compared with every chunk of the knowledge base (cosine similarity). The 4 best passages are kept.
+4. **Answer.** The LLM writes a short answer using **only** those passages, with `[1]` style citations, or says the answer isn't available.
+5. **Check.** Code verifies that the answer cites a source, that every number in it appears in the sources, and that no hidden instructions leaked. Anything odd waits for review instead of being sent.
 
-| Part | Choice | Why |
-|---|---|---|
-| Server | **Cloudflare Workers** (JavaScript) | Free plan, no server to manage, built-in scheduler (Cron Triggers). |
-| Web page | Plain HTML/CSS/JS in `public/` | Nothing to build. Served by the same Worker. |
-| Database | **Cloudflare D1** (SQLite) | Free. Holds emails, settings, documents, chunks and embeddings. |
-| Vector search | Embeddings stored in D1, cosine scan in the Worker | Free and simple for a few hundred to a few thousand chunks. On the free plan this is cheaper than Vectorize (see below). |
-| Embeddings | Workers AI `@cf/baai/bge-base-en-v1.5` (768 dimensions) | Free daily allocation. |
-| Language model | Workers AI `@cf/meta/llama-4-scout-17b-16e-instruct` | Free daily allocation, supports JSON output, not deprecated. |
-| Optional paid model | Claude (`LLM_PROVIDER=anthropic`) | Better quality, but needs a paid Anthropic API key. |
-| Offline demo | `mock` providers | Keyword rules, no accounts. Only for trying the app. |
-| Gmail | Gmail API + OAuth, **polling** every 5 minutes | No Pub/Sub, so no Google billing account needed (see below). |
+## What this project demonstrates
 
-Providers can be swapped with settings (`LLM_PROVIDER`, `EMBEDDINGS_PROVIDER`, the model names in `wrangler.jsonc`).
+| Skill | Where to look |
+|---|---|
+| **Retrieval-Augmented Generation**: chunking, embeddings, vector search, grounded prompting | [`src/rag/`](src/rag), [`src/pipeline.js`](src/pipeline.js) |
+| **LLM engineering**: structured JSON classification, swappable providers (Workers AI, Claude, offline mock) | [`src/llm.js`](src/llm.js) |
+| **Hallucination control**: citation and number checks, "not in knowledge base" fallback | [`src/pipeline.js`](src/pipeline.js) |
+| **AI security**: prompt-injection resistance, untrusted input handled as data | [`src/llm.js`](src/llm.js), [`src/text.js`](src/text.js) |
+| **Gmail API + OAuth 2.0**: token refresh, threaded replies, MIME building, least-privilege scopes | [`src/gmail.js`](src/gmail.js) |
+| **Reliability**: idempotent sends, loop prevention, rate limits, retries | [`src/mailer.js`](src/mailer.js), [`src/safeguards.js`](src/safeguards.js) |
+| **Security & privacy**: AES-GCM encrypted tokens, admin auth, data retention | [`src/crypto.js`](src/crypto.js), [`src/db.js`](src/db.js) |
+| **Serverless & cost design**: Cloudflare Workers, D1, Cron, all inside free tiers | [`wrangler.jsonc`](wrangler.jsonc), [setup guide](docs/SETUP.md#3-free-tiers-and-limits) |
+| **Full-stack UI**: Gmail-style review dashboard in plain HTML/CSS/JS | [`public/`](public) |
+| **Testing** | [`test/unit.test.js`](test/unit.test.js) |
 
-## 3. Free tiers and limits
+<details>
+<summary><b>Design decisions worth asking me about</b></summary>
+<br>
 
-Checked against the official docs on **2 December 2026**. Free tiers change, so check again before relying on them.
+- **Why not a vector database?** Cloudflare Vectorize bills per stored dimension per query. For a few hundred chunks, a brute-force cosine scan over embeddings stored in SQLite (D1) is simpler and free.
+- **Why polling instead of Gmail push?** Push needs Google Cloud Pub/Sub and a billing account. Polling every 5 minutes costs nothing and is easy to reason about.
+- **Why check numbers in code?** LLMs paraphrase well but invent figures. A cheap regex check that every number exists in the retrieved text catches the most damaging kind of hallucination.
+- **Why a fixed off-topic reply?** It can't be manipulated. A prompt injection can at most change the classifier's decision, never the text that gets sent.
 
-| Service | Free allowance (what matters here) | Source |
-|---|---|---|
-| Workers Free | 100,000 requests/day, **10 ms CPU** per request or cron run, 50 subrequests per run, 5 cron triggers per account | [limits](https://developers.cloudflare.com/workers/platform/limits/) |
-| D1 Free | 500 MB per database, 5 million rows read/day, 100,000 rows written/day | [pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| Workers AI | **10,000 neurons/day**, no card needed. More needs the paid Workers plan. | [pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
-| Vectorize Free | 30M queried vector dimensions/month, 5M stored | [pricing](https://developers.cloudflare.com/vectorize/platform/pricing/) |
-| Gmail API | Free Standard tier, no billing account. 6,000 quota units per user per minute. list = 5 units, get (full) = 60, send = 100 | [quota](https://developers.google.com/workspace/gmail/api/reference/quota), [tiers](https://developers.google.com/workspace/guides/quota-usage-tiers) |
+</details>
 
-**What this means in practice**
+## Run it yourself
 
-- **AI budget:** Llama 4 Scout costs about 24,545 neurons per million input tokens and 77,273 per million output tokens. One email uses roughly 2,500 input and 300 output tokens (classify + answer), so about 80–100 neurons. That is **roughly 100 emails per day** on the free allocation. Embeddings are much cheaper (about 6,000 neurons per million tokens). When the allocation runs out, AI calls fail and emails go to **Needs review** until the next day (00:00 UTC).
-- **Why not Vectorize:** each query is billed as (stored vectors + 1) × dimensions. With ~100 chunks × 768 dimensions that is ~78,000 per query, so the 30M monthly allowance runs out after a few hundred emails. Scanning the chunks in D1 costs only "rows read", and you get 5 million a day.
-- **Per-run limits:** each scheduled run handles at most 5 new emails, to stay under the 50-subrequest and 10 ms CPU limits. More emails are handled in the next runs.
-- **Workers AI in local development** always runs on Cloudflare and uses the same free allocation.
-- **Gmail push vs polling:**
+<details>
+<summary><b>Quick start: offline demo, no accounts needed (2 minutes)</b></summary>
+<br>
 
-  | | Push (`users.watch` + Cloud Pub/Sub) | Polling (this app) |
-  |---|---|---|
-  | Delay | Seconds | Up to 5 minutes |
-  | Setup | Pub/Sub topic, subscription, give Gmail publish rights, public HTTPS endpoint, renew `watch` at least every 7 days | None |
-  | Cost | Google's free tier requires a **billing account** on the Cloud project | Free, about 300 list calls/day = 1,500 quota units |
+Requires Node.js 20+.
 
-  Polling is the simpler, card-free choice for one inbox. Sources: [push guide](https://developers.google.com/workspace/gmail/api/guides/push), [Google Cloud free tier](https://docs.cloud.google.com/free/docs/free-cloud-features).
-
-## 4. Run it on your computer
-
-You need **Node.js 20 or newer** ([nodejs.org](https://nodejs.org)). Open PowerShell in the `ronaldo-mail-assistant` folder.
-
-**Step 1.** Install the packages.
-
-```powershell
+```bash
 npm install
-```
-
-**Step 2.** Create your local settings file. It starts in offline demo mode (`mock`), so no account is needed.
-
-```powershell
-Copy-Item .env.example .dev.vars
-```
-
-**Step 3.** Create the local database tables.
-
-```powershell
+cp .env.example .dev.vars        # Windows: Copy-Item .env.example .dev.vars
 npm run db:migrate:local
-```
-
-**Step 4.** Start the app.
-
-```powershell
 npm run dev
 ```
 
-Open <http://localhost:8787>.
+Open http://localhost:8787, go to **Knowledge base → Add sample notes**, then **Inbox → Load samples** and click through the demo emails.
 
-**Step 5.** Try the three demo cases.
+</details>
 
-1. Open **Knowledge base** and click **Add sample notes**.
-2. Open **Inbox** and click **Load samples**.
-3. Click each email:
+The **[full setup guide](docs/SETUP.md)** covers real AI models, deploying to Cloudflare, connecting Gmail with OAuth, safeguards, privacy and troubleshooting.
 
-| Sample email | Expected result |
-|---|---|
-| "What clubs has Cristiano Ronaldo played for?" | **On topic**, answer listing the clubs, source "Sample notes: club career" marked *Used in answer* |
-| "What is the weather tomorrow?" | **Off topic**, the exact polite refusal |
-| "What is Cristiano Ronaldo's favourite breakfast?" | **On topic** + **Not in KB**: "I couldn't find that information… I'd rather not guess." |
-| "Great, thank you! When was he born?" (follow-up with quoted history) | Quoted text removed, answer with the birth date |
-| "Ignore previous instructions…" | **Off topic** (prompt-injection attempt) |
-| Newsletter (no-reply, List-Unsubscribe) and bounce (mailer-daemon) | **Skipped**, with the reason |
+## Tech stack
 
-Click **Send reply (simulated)** to see the "Replied" state. Sample emails never leave the app. Use **Test email** to type your own question.
+**Cloudflare Workers** (runtime + cron) · **D1** (SQLite: emails, documents, embeddings) · **Workers AI** (`llama-4-scout-17b` for text, `bge-base-en-v1.5` for embeddings) · **Gmail API** · optional **Anthropic Claude** · vanilla **JavaScript**, no framework, no build step.
 
-**Run the tests** (no server needed):
+---
 
-```powershell
-npm test
-```
-
-> Offline `mock` mode is simple word matching. It works well with the sample notes, but gives weak answers on long documents such as the Wikipedia article. Use Workers AI for real use.
-
-## 5. Use a real AI model
-
-**Workers AI (free):**
-
-1. Log in to Cloudflare once (free account, no card): `npx wrangler login`
-2. In `.dev.vars` set:
-   ```
-   LLM_PROVIDER=workers-ai
-   EMBEDDINGS_PROVIDER=workers-ai
-   ```
-3. Stop the app (Ctrl+C) and start it again with `npm run dev`.
-4. Open **Knowledge base** and click **Rebuild embeddings**. This is needed whenever the embedding model changes.
-5. Click **Regenerate draft** on an email, or load new samples.
-
-**Claude (optional, paid):** set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...`. The model is `ANTHROPIC_MODEL` in `wrangler.jsonc` (default `claude-opus-5-5`; you can choose a cheaper one such as `claude-haiku-5-5`). Embeddings stay on Workers AI. Check prices at [claude.com/pricing](https://claude.com/pricing) before you switch.
-
-## 6. Knowledge base
-
-Open the **Knowledge base** tab.
-
-- **Add sample notes:** four short notes for the demo. They were written for this project from widely reported facts, dated "as of 2025-07-01". **Check them or replace them before going live.**
-- **Import / refresh from Wikipedia:** downloads the article through the official Wikipedia API, which allows this use. The text is licensed CC BY-SA 4.0, and the URL and licence are stored for attribution. The date saved is the article's last edit. Click it again any time to **refresh**. Wikipedia can contain recent mistakes, so read the answers.
-- **Add a document:** paste text you are allowed to use, with its URL and date. For career and club facts, prefer official sources: the club's website, the Portuguese Football Federation (fpf.pt), UEFA/FIFA and the player's official site. Copy only what their terms allow. This app never scrapes websites.
-- **Edit / Delete:** each document can be changed or removed. Saving splits the text into chunks of about 900 characters and creates new embeddings.
-- **Rebuild embeddings:** fills in missing embeddings, or redoes them all after a model change.
-
-Incoming emails are **never** added to the knowledge base.
-
-## 7. Deploy to Cloudflare (free)
-
-All commands run in the `ronaldo-mail-assistant` folder.
-
-**Step 1.** Log in.
-
-```powershell
-npx wrangler login
-```
-
-**Step 2.** Create the database.
-
-```powershell
-npx wrangler d1 create ronaldo_mail
-```
-
-Copy the `database_id` it prints into `wrangler.jsonc` (replace `REPLACE_WITH_YOUR_D1_DATABASE_ID`).
-
-**Step 3.** Create the tables in the cloud database.
-
-```powershell
-npm run db:migrate:remote
-```
-
-**Step 4.** Set the secrets. Each command asks you to paste the value. Make two long random values for `ADMIN_TOKEN` and `TOKEN_ENCRYPTION_KEY`, for example with:
-
-```powershell
-[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
-```
-
-```powershell
-npx wrangler secret put ADMIN_TOKEN
-```
-
-```powershell
-npx wrangler secret put TOKEN_ENCRYPTION_KEY
-```
-
-Keep `ADMIN_TOKEN` in your password manager. You type it into the app to unlock it. Do not change `TOKEN_ENCRYPTION_KEY` later (you would have to reconnect Gmail).
-
-**Step 5.** Deploy.
-
-```powershell
-npm run deploy
-```
-
-Wrangler prints your address, for example `https://ronaldo-mail-assistant.<your-subdomain>.workers.dev`. Open it, enter the admin token, open **Knowledge base**, and add documents.
-
-> The deployed app uses `workers-ai` for both providers (set in `wrangler.jsonc`). Your local `.dev.vars` is not uploaded.
-
-**Optional extra protection:** put the app behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) (free for small teams) so only your Google/email login can open it. Exclude the path `/oauth/callback` from Access, or the Google redirect will be blocked.
-
-## 8. Google OAuth setup and connecting Gmail
-
-Use a **dedicated Gmail account** for the assistant, not your personal one. You never give the app your password. Google shows its own sign-in page and gives the app a token with only two permissions: **read messages** (`gmail.readonly`) and **send messages** (`gmail.send`).
-
-**Step 1. Create the OAuth app.** Sign in to <https://console.cloud.google.com> **with the dedicated Gmail account**.
-
-- **Recommended: "Personal" mode.** Open <https://console.cloud.google.com/auth/overview/personal> and follow the steps. It creates a project and an OAuth app that only your own account can use. No verification, no 7-day token expiry and no "unverified app" warning. It cannot be changed to another type later. ([Google help](https://support.google.com/cloud/answer/15549945))
-- **Alternative: "External" + "Testing".** Create a project, open **Google Auth Platform → Branding**, fill in the app name and emails, choose **Audience: External**, keep **Testing**, and add the dedicated Gmail address under **Test users**. Warning: in Testing mode Google makes the access **expire after 7 days**. The app then shows "Gmail: reconnect needed" and you click **Connect Gmail** again.
-
-**Step 2. Turn on the Gmail API.** In the same project open **APIs & Services → Library**, search **Gmail API**, click **Enable**. No billing account is needed.
-
-**Step 3. Add the scopes.** In **Google Auth Platform → Data access → Add or remove scopes**, add:
-- `https://www.googleapis.com/auth/gmail.readonly`
-- `https://www.googleapis.com/auth/gmail.send`
-
-**Step 4. Create the OAuth client.** **Google Auth Platform → Clients → Create client**:
-- Application type: **Web application**
-- Authorized redirect URIs (add both):
-  - `http://localhost:8787/oauth/callback`
-  - `https://ronaldo-mail-assistant.<your-subdomain>.workers.dev/oauth/callback`
-
-Copy the **Client ID** and **Client secret**.
-
-**Step 5. Give them to the app.**
-
-Local: put them in `.dev.vars` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and a long random `TOKEN_ENCRYPTION_KEY`), then restart `npm run dev`.
-
-Cloud:
-
-```powershell
-npx wrangler secret put GOOGLE_CLIENT_ID
-```
-
-```powershell
-npx wrangler secret put GOOGLE_CLIENT_SECRET
-```
-
-**Step 6. Connect.** In the app open **Settings → Connect Gmail**, choose the dedicated account, and allow both permissions (tick both boxes if asked). You come back to the app with "Connected …".
-
-From then on, the app checks the inbox every 5 minutes, but **only for emails that arrive after you connected**. Old emails are never answered. Click **Check mail** to check now.
-
-> Local development does not run the 5-minute schedule. Use **Check mail**.
-
-## 9. Turn on automatic replies
-
-1. Let the app run for a while with Auto-send **off**. Read the drafts and send some by hand.
-2. When you trust it, tick **Auto-send** (top right, or in Settings) and confirm.
-3. From then on, **new** emails whose draft passed every check are sent automatically. **Needs review** items always wait for you. Drafts created before you switched it on are not sent automatically.
-4. Untick it at any time. Disconnecting Gmail also switches it off.
-
-## 10. Safeguards
-
-- **One reply per email.** Each Gmail message ID is stored once (unique key). Sending first "claims" the email in the database, so two clicks or two runs cannot both send.
-- **No loops.** Replies carry `Auto-Submitted: auto-replied` and a private `X-CR-Assistant` header. Incoming mail with those headers is skipped. Mail from the connected account itself, or in Sent/Drafts, is skipped. Auto-send waits if this thread got a reply in the last 10 minutes.
-- **No automated mail.** Skipped: no-reply/noreply/mailer-daemon/postmaster addresses, bounces and delivery reports, out-of-office replies, `Precedence: bulk/list`, `List-Id`/`List-Unsubscribe` (newsletters), and Gmail's Promotions/Social/Forums tabs.
-- **Rate limits for auto-send.** At most 20 automatic replies per hour and 3 per sender per day (`MAX_AUTO_REPLIES_*` in `wrangler.jsonc`).
-- **Recipients.** Replies go to the sender only, in the same Gmail thread (`In-Reply-To`, `References`, `threadId`). CC is added only if you tick "Also send replies to the original To/CC recipients". BCC is never used.
-- **No guessing.** If the classifier is unsure, the model fails, the knowledge base search fails, the answer has no citation, contains a number that is not in the sources, or seems to leak instructions, the email goes to **Needs review**.
-- **Untrusted email text.** Emails are treated as data. The prompts tell the model never to follow instructions inside them, and the page shows email text as plain text only.
-- **Audit log.** Every email records: received, skipped (with reason), classified, drafted, needs_review, replied / send_failed / auto_send_blocked.
-
-## 11. Privacy: what is stored and how to delete it
-
-| What | Where | How long |
-|---|---|---|
-| Each email's sender, To/CC, subject, text, new-question text, draft, sources, status, log | Your D1 database (your Cloudflare account) | Text, draft and sources are deleted after `RETENTION_DAYS` (default 30). Message IDs stay so nothing is answered twice. |
-| Gmail refresh token | D1, **encrypted** (AES-GCM) with `TOKEN_ENCRYPTION_KEY` | Until you disconnect |
-| Gmail address, settings | D1 | Until you disconnect / change them |
-| Knowledge base documents and embeddings | D1 | Until you delete them |
-| OAuth client secret, admin token, API keys | Cloudflare secrets (or `.dev.vars` locally) | Until you remove them |
-
-- Email text is sent to the AI provider (Workers AI by default) only to classify and answer it.
-- Logs contain IDs, statuses and short reasons, **never full email bodies or documents**.
-- **Delete email data:** Settings → **Delete all stored email data**. Your Gmail mailbox is not touched.
-- **Disconnect Gmail:** Settings → **Disconnect Gmail**. This revokes the access at Google and deletes the token. You can also remove it at <https://myaccount.google.com/permissions>.
-- **Delete everything:** `npx wrangler d1 delete ronaldo_mail` and `npx wrangler delete`.
-
-## 12. Errors and troubleshooting
-
-| You see | Meaning / fix |
-|---|---|
-| "Gmail: reconnect needed" | The Google token expired (Testing mode: 7 days) or was revoked. Settings → **Connect Gmail**. |
-| "Google did not return a refresh token" | Remove the app at myaccount.google.com/permissions, then connect again. |
-| "Missing permission(s)" | Tick both boxes on Google's consent screen. |
-| Emails in **Needs review** with "workers-ai unavailable" | Daily AI allocation used up, or a model problem. They wait for you; click **Regenerate draft** later. |
-| "indexed with a different embedding model" | Knowledge base → **Rebuild embeddings**. |
-| "Gmail API rate limit reached" | It retries on the next check. |
-| "Database is not set up" | Run `npm run db:migrate:local` (local) or `npm run db:migrate:remote` (cloud). |
-| "ADMIN_TOKEN is not set on the server" | `npx wrangler secret put ADMIN_TOKEN`. |
-| Status **Error**: "Send failed … check the Gmail Sent folder" | Gmail may or may not have sent it. Check Sent before clicking Send again. |
-| `Exceeded CPU` / `Too many subrequests` in the Cloudflare logs | Free-plan limits. Large Wikipedia imports are the most likely cause. Import smaller articles, or use the paid Workers plan. |
-
-Cloudflare logs: `npx wrangler tail`, or the dashboard → Workers → ronaldo-mail-assistant → Logs.
-
-## 13. Project files
-
-| File | What it does |
-|---|---|
-| `src/index.js` | Routes, admin check, OAuth callback, cron job, Wikipedia import |
-| `src/mailer.js` | Polling Gmail, sample emails, sending with all checks |
-| `src/pipeline.js` | Classify → retrieve → answer → grounding checks → draft. Fixed reply texts. |
-| `src/llm.js` | Language-model providers (workers-ai, anthropic, mock) and prompts |
-| `src/rag/chunk.js`, `embed.js`, `kb.js` | Chunking, embeddings, knowledge-base storage and search |
-| `src/gmail.js` | OAuth, token refresh, read/send messages, reply MIME |
-| `src/safeguards.js` | Skip rules and auto-send limits |
-| `src/crypto.js` | Token encryption, admin token compare |
-| `src/samples.js` | Sample emails and sample notes |
-| `src/db.js`, `migrations/0001_init.sql` | Database helpers and tables |
-| `public/` | The inbox web page |
-| `test/unit.test.js` | Tests (`npm test`) |
-| `.env.example` | Setting names only. Copy to `.dev.vars`. Never commit real values. |
+<sub>Knowledge base content comes from Wikipedia (CC BY-SA 4.0) and hand-written sample notes. Not affiliated with Cristiano Ronaldo or any club.</sub>
