@@ -1,0 +1,47 @@
+{
+  // Cloudflare Worker config. Secrets are NOT stored here: see .env.example and README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ronaldo-mail-assistant",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The inbox web page (public/) is served as static assets. API routes run the Worker first.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/oauth/*"]
+  },
+
+  // D1 = SQLite database: emails, settings, knowledge base documents, chunks and embeddings.
+  // After `wrangler d1 create ronaldo_mail`, paste the database_id it prints here.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ronaldo_mail",
+      "database_id": "ac266ff3-6f5e-4e07-8e0e-9e9e65a23959",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Workers AI: free daily allocation for embeddings and the language model.
+  // Workers AI always runs on Cloudflare, even during `wrangler dev` (it uses your free allocation).
+  "ai": { "binding": "AI", "remote": true },
+
+  // Check the Gmail inbox every 5 minutes.
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  // Non-secret settings. Override any of them in .dev.vars for local development.
+  "vars": {
+    "LLM_PROVIDER": "workers-ai",
+    "EMBEDDINGS_PROVIDER": "workers-ai",
+    "WORKERS_AI_TEXT_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "WORKERS_AI_EMBEDDING_MODEL": "@cf/baai/bge-base-en-v1.5",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "RETENTION_DAYS": "30",
+    "MAX_AUTO_REPLIES_PER_HOUR": "20",
+    "MAX_AUTO_REPLIES_PER_SENDER_PER_DAY": "3"
+  },
+
+  "observability": { "enabled": true }
+}

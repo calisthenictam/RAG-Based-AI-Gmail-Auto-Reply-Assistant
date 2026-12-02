@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CR7 Mail Assistant</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">CR</span>
+      <span>Mail Assistant</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="inbox" role="tab">Inbox</button>
+      <button class="tab" data-tab="kb" role="tab">Knowledge base</button>
+      <button class="tab" data-tab="settings" role="tab">Settings</button>
+    </nav>
+    <div class="topbar-right">
+      <span id="gmail-chip" class="chip">Gmail: …</span>
+      <label class="switch" title="Send replies automatically when a draft passes every check">
+        <input type="checkbox" id="auto-send">
+        <span>Auto-send</span>
+      </label>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <!-- Admin token prompt (only shown when the server asks for it) -->
+  <section id="login" class="panel login" hidden>
+    <h2>Enter admin token</h2>
+    <p>This app is protected by the <code>ADMIN_TOKEN</code> secret you set on the server.</p>
+    <form id="login-form">
+      <input type="password" id="login-token" autocomplete="current-password" placeholder="Admin token" required>
+      <button class="btn primary" type="submit">Unlock</button>
+    </form>
+  </section>
+
+  <!-- INBOX -->
+  <main id="tab-inbox" class="tabpanel inbox">
+    <aside class="list-pane">
+      <div class="list-toolbar">
+        <select id="filter" aria-label="Filter by status">
+          <option value="">All mail</option>
+          <option value="needs_review">Needs review</option>
+          <option value="drafted">Drafted</option>
+          <option value="replied">Replied</option>
+          <option value="skipped">Skipped</option>
+          <option value="error">Errors</option>
+        </select>
+        <button class="btn" id="btn-check" title="Check Gmail for new messages now">Check mail</button>
+        <button class="btn" id="btn-samples" title="Add the demo emails">Load samples</button>
+        <button class="btn" id="btn-compose" title="Write your own test email (it is never really sent)">Test email</button>
+      </div>
+      <form id="compose" class="compose" hidden>
+        <input id="c-from" placeholder="Sender email" value="tester@example.com" aria-label="Sender email">
+        <input id="c-subject" placeholder="Subject" aria-label="Subject">
+        <textarea id="c-body" rows="4" placeholder="Ask something…" aria-label="Message" required></textarea>
+        <div class="actions">
+          <button class="btn primary" type="submit">Add to inbox</button>
+          <button class="btn" type="button" id="c-cancel">Cancel</button>
+        </div>
+      </form>
+      <ul id="email-list" class="email-list" aria-label="Emails"></ul>
+      <p id="list-empty" class="empty" hidden>No emails yet. Click <b>Load samples</b> to try the demo, or connect Gmail in Settings.</p>
+    </aside>
+
+    <section id="detail" class="detail-pane">
+      <div class="empty center">Select an email to see the question, the draft reply and its sources.</div>
+    </section>
+  </main>
+
+  <!-- KNOWLEDGE BASE -->
+  <main id="tab-kb" class="tabpanel narrow" hidden>
+    <div class="panel">
+      <div class="row-between">
+        <h2>Knowledge base</h2>
+        <div class="actions">
+          <button class="btn" id="btn-seed">Add sample notes</button>
+          <button class="btn" id="btn-rebuild" title="Create missing embeddings, or redo them after changing the embedding model">Rebuild embeddings</button>
+        </div>
+      </div>
+      <p class="muted">Answers use only these documents. Incoming emails are never added here.</p>
+      <div class="table-wrap">
+        <table class="kb-table">
+          <thead><tr><th>Title</th><th>Date</th><th>Type</th><th>Chunks</th><th></th></tr></thead>
+          <tbody id="kb-rows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Refresh from Wikipedia</h3>
+      <p class="muted">Uses the official Wikipedia API. Text is CC BY-SA 4.0, and the link is kept for attribution. Running it again updates the same document.</p>
+      <form id="wiki-form" class="inline-form">
+        <input id="wiki-title" value="Cristiano Ronaldo" aria-label="Wikipedia article title">
+        <button class="btn primary" type="submit">Import / refresh</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h3 id="doc-form-title">Add a document</h3>
+      <p class="muted">Paste text you are allowed to use, such as an official club or federation page. Always add the URL and its date.</p>
+      <form id="doc-form" class="doc-form">
+        <input type="hidden" id="doc-id">
+        <label>Title <input id="doc-title" required maxlength="300"></label>
+        <label>URL <input id="doc-url" type="url" placeholder="https://…"></label>
+        <label>Published / updated <input id="doc-date" placeholder="YYYY-MM-DD"></label>
+        <label class="full">Text <textarea id="doc-text" rows="8" required></textarea></label>
+        <div class="actions full">
+          <button class="btn primary" type="submit">Save document</button>
+          <button class="btn" type="button" id="doc-cancel" hidden>Cancel edit</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- SETTINGS -->
+  <main id="tab-settings" class="tabpanel narrow" hidden>
+    <div class="panel">
+      <h2>Gmail connection</h2>
+      <p id="gmail-detail" class="muted">…</p>
+      <div class="actions">
+        <button class="btn primary" id="btn-connect">Connect Gmail</button>
+        <button class="btn danger" id="btn-disconnect">Disconnect Gmail</button>
+      </div>
+      <p class="muted small">Permissions requested: read messages and send messages. Your Gmail password is never seen or stored.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Sending rules</h2>
+      <label class="check"><input type="checkbox" id="set-auto"> Send replies automatically (only clean drafts; "Needs review" items always wait for you)</label>
+      <label class="check"><input type="checkbox" id="set-cc"> Also send replies to the original To/CC recipients (off = reply to the sender only)</label>
+      <p class="muted small">Always on: no replies to the connected account itself, to no-reply/system addresses, newsletters, bounces or auto-replies; one reply per email; rate limits for automatic replies.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Your data</h2>
+      <p id="privacy-text" class="muted"></p>
+      <div class="actions">
+        <button class="btn danger" id="btn-delete-mail">Delete all stored email data</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>System</h2>
+      <dl id="system-info" class="kv"></dl>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

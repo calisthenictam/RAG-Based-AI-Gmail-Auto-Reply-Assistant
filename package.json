@@ -1,0 +1,20 @@
+{
+  "name": "ronaldo-mail-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gmail-style inbox that answers Cristiano Ronaldo questions with RAG and politely declines everything else.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply ronaldo_mail --local",
+    "db:migrate:remote": "wrangler d1 migrations apply ronaldo_mail --remote",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.40.0"
+  }
+}
