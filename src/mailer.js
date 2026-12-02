@@ -1,7 +1,7 @@
 // Receiving (polling Gmail, loading samples) and sending replies, with all safeguards.
 
 import { checkIncoming, checkAutoSendLimits } from './safeguards.js';
-import { processEmail, autoSendEnabled } from './pipeline.js';
+import { processEmail, autoSendEnabled, composeReply, APOLOGY_REPLY } from './pipeline.js';
 import { getSetting, logEvent } from './db.js';
 import { listNewMessageIds, getMessage, buildReplyMime, sendGmailReply, GmailAuthError } from './gmail.js';
 import { isValidEmail, parseAddressList } from './text.js';
@@ -47,12 +47,32 @@ async function storeEmail(db, source, e, connectedAddress) {
 
 /** Process an email, then auto-send if that is switched on and the draft passed every check. */
 async function processAndMaybeSend(db, env, id) {
-  const row = await processEmail(db, env, id);
-  if (row?.status === 'drafted' && (await autoSendEnabled(db))) {
+  let row = await processEmail(db, env, id);
+  if (!(await autoSendEnabled(db))) return;
+
+  // No answer passed the checks: rather than leave the sender waiting, send a short apology.
+  // The suspect draft is never sent. The reason stays in review_reason and the log.
+  let apology = false;
+  if (row?.status === 'needs_review') {
+    const email = await db.prepare('SELECT * FROM emails WHERE id = ?').bind(id).first();
+    const res = await db
+      .prepare("UPDATE emails SET status = 'drafted', answer_kind = 'apology', draft = ? WHERE id = ? AND status = 'needs_review'")
+      .bind(composeReply(email, APOLOGY_REPLY, []), id)
+      .run();
+    if (res.meta.changes) {
+      apology = true;
+      await logEvent(db, id, 'apology', `No reliable answer (${email.review_reason}), sending an apology instead`);
+      row = { status: 'drafted' };
+    }
+  }
+
+  if (row?.status === 'drafted') {
     try {
       await sendReply(db, env, id, { mode: 'auto' });
     } catch (err) {
       await logEvent(db, id, 'auto_send_blocked', err.message);
+      // Not sent (e.g. a rate limit): put it back in the review queue so a person sees it.
+      if (apology) await db.prepare("UPDATE emails SET status = 'needs_review' WHERE id = ? AND status = 'drafted'").bind(id).run();
     }
   }
 }

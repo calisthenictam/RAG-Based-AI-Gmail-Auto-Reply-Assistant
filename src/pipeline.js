@@ -12,6 +12,10 @@ export const OFF_TOPIC_REPLY =
 export const NOT_FOUND_REPLY =
   "Thanks for your question. I couldn't find that information in my current knowledge base about Cristiano Ronaldo, so I'd rather not guess. Feel free to ask me something else about him.";
 
+/** Sent (when Auto-send is on) instead of leaving the sender waiting when no answer passed the checks. */
+export const APOLOGY_REPLY =
+  "Sorry, I couldn't find a reliable answer to your question this time, and I'd rather not guess. Please feel free to rephrase it or ask me something else about Cristiano Ronaldo.";
+
 const MIN_CONFIDENCE = 0.6;
 const MAX_QUESTION_CHARS = 8000;
 

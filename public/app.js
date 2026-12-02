@@ -84,6 +84,7 @@ function chips(e) {
   if (e.topic === 'on_topic') out.push(h('span', { class: 'chip ok' }, 'On topic'));
   if (e.topic === 'off_topic') out.push(h('span', { class: 'chip' }, 'Off topic'));
   if (e.answer_kind === 'not_found') out.push(h('span', { class: 'chip warn' }, 'Not in KB'));
+  if (e.answer_kind === 'apology') out.push(h('span', { class: 'chip warn' }, 'Apology sent'));
   if (e.source === 'sample') out.push(h('span', { class: 'chip' }, 'Sample'));
   if (e.reply_mode === 'simulated') out.push(h('span', { class: 'chip' }, 'Simulated send'));
   return out;
